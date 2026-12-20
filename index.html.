@@ -1,0 +1,234 @@
+
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CryptoPilot AI</title>
+<style>
+*{box-sizing:border-box}
+body{
+ margin:0;padding:20px;
+ background:#0b1424;color:#f1f5fc;
+ font-family:Arial,sans-serif
+}
+header{display:flex;justify-content:space-between;align-items:center}
+h1{font-size:27px;margin-bottom:5px}
+.sub{color:#94a3b8}
+.tag{color:#f5c96b;border:1px solid #94743a;padding:9px;border-radius:20px}
+.card{
+ background:#172235;border:1px solid #304057;
+ border-radius:20px;padding:20px;margin-top:20px
+}
+.small{color:#9eacc0}
+.balance{font-size:38px;font-weight:bold;margin:15px 0}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.price{font-size:25px;font-weight:bold;margin:15px 0}
+button{
+ width:100%;padding:16px;border:0;border-radius:12px;
+ font-size:16px;font-weight:bold;margin-top:12px;
+ background:#75a7ff;color:#081529
+}
+.stop{background:#293950;color:white}
+.reset{background:#4a2632;color:white}
+.green{color:#55d69a}
+.red{color:#ff6969}
+canvas{width:100%;height:180px}
+table{width:100%;font-size:13px;border-collapse:collapse}
+td,th{text-align:left;padding:10px 4px;border-bottom:1px solid #344155}
+</style>
+</head>
+<body>
+
+<header>
+ <div>
+  <h1>◇ CryptoPilot AI</h1>
+  <div class="sub">Демо-панель торговли</div>
+ </div>
+ <div class="tag">PAPER TRADING</div>
+</header>
+
+<div class="card">
+ <div class="small">Виртуальный капитал</div>
+ <div class="balance" id="balance">400.00 USDT</div>
+ <div class="small">Свободные средства: <b id="free">400.00 USDT</b></div>
+ <div class="small" style="margin-top:10px">
+ Открытая позиция: <b id="position">Нет</b>
+ </div>
+</div>
+
+<div class="grid">
+ <div class="card">
+  <b>BTC / USDT</b>
+  <div class="price" id="btc">Загрузка...</div>
+  <div class="small">Демо-котировка</div>
+ </div>
+ <div class="card">
+  <b>ETH / USDT</b>
+  <div class="price" id="eth">Загрузка...</div>
+  <div class="small">Демо-котировка</div>
+ </div>
+</div>
+
+<div class="card">
+ <b>График BTC / USDT</b>
+ <canvas id="chart" width="600" height="180"></canvas>
+ <div class="small" id="signal">Ожидание анализа</div>
+</div>
+
+<div class="card">
+ <b>Симулятор стратегии EMA</b>
+ <p class="small">
+ Бот анализирует демонстрационные цены BTC.
+ При пересечении EMA выполняется виртуальная сделка.
+ Реальные ордера не отправляются.
+ </p>
+ <div class="small">Статус: <b id="status">Остановлен</b></div>
+ <button onclick="startBot()">Запустить демо-анализ</button>
+ <button class="stop" onclick="stopBot()">Остановить</button>
+ <button onclick="buy()">Купить BTC (демо)</button>
+ <button class="stop" onclick="sell()">Продать BTC (демо)</button>
+ <button class="reset" onclick="resetAccount()">Сбросить счёт</button>
+</div>
+
+<div class="card">
+ <b>История операций</b>
+ <table>
+ <thead><tr><th>Операция</th><th>Цена</th><th>Сумма</th></tr></thead>
+ <tbody id="history">
+ <tr><td colspan="3">Операций пока нет</td></tr>
+ </tbody>
+ </table>
+</div>
+
+<div class="card small">
+ CryptoPilot AI · Демонстрационная версия<br><br>
+ Все средства виртуальные. Это симулятор, не финансовый совет.
+</div>
+
+<script>
+let balance=400;
+let btc=90000;
+let eth=3000;
+let quantity=0;
+let running=false;
+let timer=null;
+let prices=[];
+let history=[];
+
+function update(){
+ document.getElementById("balance").textContent=balance.toFixed(2)+" USDT";
+ document.getElementById("free").textContent=balance.toFixed(2)+" USDT";
+ document.getElementById("position").textContent=
+ quantity>0?quantity.toFixed(6)+" BTC":"Нет";
+ document.getElementById("btc").textContent=btc.toFixed(2)+" $";
+ document.getElementById("eth").textContent=eth.toFixed(2)+" $";
+ drawChart();
+}
+
+function addHistory(type,price,amount){
+ history.unshift({type,price,amount});
+ document.getElementById("history").innerHTML=
+ history.slice(0,10).map(x=>
+ `<tr><td>${x.type}</td><td>${x.price.toFixed(2)}</td><td>${x.amount.toFixed(2)}</td></tr>`
+ ).join("");
+}
+
+function buy(){
+ if(quantity>0){alert("У тебя уже есть открытая позиция");return;}
+ if(balance<100){alert("Недостаточно средств");return;}
+ let amount=100;
+ quantity=amount/btc;
+ balance-=amount;
+ addHistory("Покупка",btc,amount);
+ update();
+}
+
+function sell(){
+ if(quantity<=0){alert("Нет открытой позиции");return;}
+ let amount=quantity*btc;
+ balance+=amount;
+ addHistory("Продажа",btc,amount);
+ quantity=0;
+ update();
+}
+
+function ema(data,period){
+ if(data.length<period)return null;
+ let k=2/(period+1);
+ let value=data.slice(0,period).reduce((a,b)=>a+b,0)/period;
+ for(let i=period;i<data.length;i++){
+  value=data[i]*k+value*(1-k);
+ }
+ return value;
+}
+
+function analyze(){
+ let fast=ema(prices,5);
+ let slow=ema(prices,12);
+ if(fast===null||slow===null)return;
+ let signal=document.getElementById("signal");
+ if(fast>slow){
+  signal.innerHTML='<span class="green">Сигнал: восходящий тренд</span>';
+ }else{
+  signal.innerHTML='<span class="red">Сигнал: нисходящий тренд</span>';
+ }
+}
+
+function startBot(){
+ if(running)return;
+ running=true;
+ document.getElementById("status").textContent="Работает";
+ timer=setInterval(()=>{
+  btc*=1+(Math.random()-0.49)*0.002;
+  eth*=1+(Math.random()-0.49)*0.002;
+  prices.push(btc);
+  if(prices.length>100)prices.shift();
+  analyze();
+  update();
+ },2000);
+}
+
+function stopBot(){
+ running=false;
+ clearInterval(timer);
+ document.getElementById("status").textContent="Остановлен";
+}
+
+function resetAccount(){
+ stopBot();
+ balance=400;
+ quantity=0;
+ history=[];
+ prices=[];
+ document.getElementById("history").innerHTML=
+ '<tr><td colspan="3">Операций пока нет</td></tr>';
+ document.getElementById("signal").textContent="Ожидание анализа";
+ update();
+}
+
+function drawChart(){
+ let canvas=document.getElementById("chart");
+ let ctx=canvas.getContext("2d");
+ ctx.clearRect(0,0,600,180);
+ if(prices.length<2)return;
+ let min=Math.min(...prices);
+ let max=Math.max(...prices);
+ let range=max-min||1;
+ ctx.beginPath();
+ ctx.strokeStyle="#75a7ff";
+ ctx.lineWidth=3;
+ prices.forEach((p,i)=>{
+  let x=i*600/(prices.length-1);
+  let y=165-(p-min)/range*145;
+  if(i===0)ctx.moveTo(x,y);
+  else ctx.lineTo(x,y);
+ });
+ ctx.stroke();
+}
+
+prices=[btc,btc,btc,btc,btc,btc,btc,btc,btc,btc,btc,btc];
+update();
+</script>
+</body>
+</html>
